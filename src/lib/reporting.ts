@@ -189,7 +189,7 @@ export function buildReport(input: BuildInput) {
     const inactiveIds = new Set(agents.filter(a => !a.is_active).map(a => a.id))
     const acc = emptyAcc()
     for (const r of reports) if (inactiveIds.has(r.agent_id)) addRow(acc, r)
-    const nets = includedMonths.map(m => netFor([...inactiveIds], m.year, m.month)).filter((v): v is number => v !== null)
+    const nets = includedMonths.map(m => netFor(Array.from(inactiveIds), m.year, m.month)).filter((v): v is number => v !== null)
     if (acc.reports > 0 || nets.length > 0) {
       former = { agents: inactiveIds.size, ...finish(acc), net: nets.length ? r2(nets.reduce((s, v) => s + v, 0)) : null }
     }
