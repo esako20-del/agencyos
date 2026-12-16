@@ -99,8 +99,10 @@ export interface BuildInput {
 export function buildReport(input: BuildInput) {
   const { scope, from, to, group, today, includeInactive } = input
 
-  // Who is in the report. Inactive agents are hidden from team reports unless asked for.
-  const agents = input.agents.filter(a => scope === 'agent' || includeInactive || a.is_active)
+  // Everyone's production counts toward totals (inactive agents included, so team month/YTD numbers stay whole).
+  // Only the agent LIST hides inactive agents, unless include_inactive is on.
+  const agents = input.agents
+  const visibleAgents = agents.filter(a => scope === 'agent' || includeInactive || a.is_active)
   const ids = new Set(agents.map(a => a.id))
   const reports = input.reports.filter(r => ids.has(r.agent_id) && r.report_date >= from && r.report_date <= to)
 
@@ -169,7 +171,7 @@ export function buildReport(input: BuildInput) {
   for (const r of reports) addRow(totalAcc, r)
 
   const agentRows = scope === 'team'
-    ? agents.map(a => {
+    ? visibleAgents.map(a => {
         const acc = emptyAcc()
         for (const r of reports) if (r.agent_id === a.id) addRow(acc, r)
         const nets = includedMonths.map(m => netFor([a.id], m.year, m.month)).filter((v): v is number => v !== null)
@@ -180,6 +182,18 @@ export function buildReport(input: BuildInput) {
         }
       }).sort((x, y) => y.alp - x.alp)
     : undefined
+
+  // Production from inactive agents that is inside the totals but not in the agent list
+  let former: (Metrics & { agents: number; net: number | null }) | null = null
+  if (scope === 'team' && !includeInactive) {
+    const inactiveIds = new Set(agents.filter(a => !a.is_active).map(a => a.id))
+    const acc = emptyAcc()
+    for (const r of reports) if (inactiveIds.has(r.agent_id)) addRow(acc, r)
+    const nets = includedMonths.map(m => netFor([...inactiveIds], m.year, m.month)).filter((v): v is number => v !== null)
+    if (acc.reports > 0 || nets.length > 0) {
+      former = { agents: inactiveIds.size, ...finish(acc), net: nets.length ? r2(nets.reduce((s, v) => s + v, 0)) : null }
+    }
+  }
 
   return {
     range: { from, to, days: daysBetween(from, to) + 1 },
@@ -196,5 +210,6 @@ export function buildReport(input: BuildInput) {
     },
     periods: periodRows,
     agents: agentRows,
+    former,
   }
 }
