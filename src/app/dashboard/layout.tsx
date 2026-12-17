@@ -6,6 +6,7 @@ const navItems = [
   { href: '/dashboard', label: 'Dashboard', icon: '⬡' },
   { href: '/dashboard/team', label: 'Team', icon: '◎' },   { href: '/dashboard/leaderboard', label: 'Leaderboard', icon: '▲' },
   { href: '/dashboard/reports', label: 'Reports', icon: '▤' },
+  { href: '/dashboard/net', label: 'Net', icon: '$' },
   { href: '/dashboard/report', label: 'Daily Report', icon: '▷' },
 ]
 
