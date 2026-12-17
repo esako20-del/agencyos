@@ -4,10 +4,14 @@ export const dynamic = 'force-dynamic'
 
 const NO_CACHE = { 'Cache-Control': 'no-store, no-cache, must-revalidate' }
 
-function getETNow(): Date {
-  const nowUTC = new Date()
-  const etOffset = -4
-  return new Date(nowUTC.getTime() + etOffset * 60 * 60 * 1000)
+function getETNow(now: Date = new Date()): Date {
+  // Eastern time with automatic daylight saving. Returns a Date whose UTC fields hold the Eastern clock time.
+  const parts = new Intl.DateTimeFormat('en-US', {
+    timeZone: 'America/New_York', year: 'numeric', month: '2-digit', day: '2-digit',
+    hour: '2-digit', minute: '2-digit', second: '2-digit', hourCycle: 'h23',
+  }).formatToParts(now)
+  const g = (t: string) => Number(parts.filter(p => p.type === t)[0].value)
+  return new Date(Date.UTC(g('year'), g('month') - 1, g('day'), g('hour'), g('minute'), g('second')))
 }
 
 function toDateStr(d: Date): string {
