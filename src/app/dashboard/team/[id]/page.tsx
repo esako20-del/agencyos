@@ -73,7 +73,8 @@ function getMonthIndex(dateStr: string): number {
 }
 
 export default function AgentProfilePage({ params }: { params: { id: string } }) {
-  const base = AGENT_NAMES[params.id]
+  const [liveBase, setLiveBase] = useState<any>(null)
+  const base = AGENT_NAMES[params.id] || liveBase
   const currentMonth = getCurrentMonthET()
 
   const [agentUUID, setAgentUUID]   = useState('')
@@ -108,11 +109,28 @@ export default function AgentProfilePage({ params }: { params: { id: string } })
 
   // Load agent from agents table
   useEffect(() => {
-    if (!base) { setLoading(false); return }
     async function loadAgent() {
       try {
-        const res      = await fetch(`/api/agents?name=${encodeURIComponent(base.name)}`)
+        const legacy   = AGENT_NAMES[params.id]
+        const res      = await fetch(legacy ? `/api/agents?name=${encodeURIComponent(legacy.name)}` : `/api/agents?id=${encodeURIComponent(params.id)}`)
         const { data } = await res.json()
+        if (data && !legacy) {
+          const tierKey = String(data.tier || 'c_tier')
+          const tierCfg: Record<string, any> = {
+            s_tier: { label: 'S Tier', color: '#F59E0B' }, a_tier: { label: 'A Tier', color: '#00E5A0' }, b_tier: { label: 'B Tier', color: '#3B82F6' },
+            c_tier: { label: 'C Tier', color: '#A78BFA' }, t_tier: { label: 'T Tier', color: '#F97316' }, i_tier: { label: 'I Tier', color: '#EF4444' },
+          }
+          const cfg = tierCfg[tierKey] || tierCfg.c_tier
+          setLiveBase({
+            name: data.full_name,
+            role: data.is_active === false ? 'Inactive' : cfg.label + ' Producer',
+            tier: cfg.label,
+            color: cfg.color,
+            initials: String(data.full_name).split(' ').map((n: string) => n[0]).join('').slice(0, 2),
+            start: data.created_at ? new Date(data.created_at).toLocaleDateString('en-US', { month: 'short', year: 'numeric' }) : '—',
+            manager: 'Enri S.',
+          })
+        }
         if (data) {
           setAgentUUID(data.id)
           const monthly = data.monthly_alp || [0,0,0,0,0,0,0,0,0,0,0,0]
@@ -266,7 +284,7 @@ export default function AgentProfilePage({ params }: { params: { id: string } })
         method: 'PATCH',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
-          name:            base.name,
+          id:              agentUUID,
           avg_daily_sits:  editForm.sits,
           avg_daily_dials: editForm.dials,
           refs_per_sale:   editForm.refs,
@@ -298,7 +316,7 @@ export default function AgentProfilePage({ params }: { params: { id: string } })
       await fetch('/api/agents', {
         method: 'PATCH',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ name: base.name, coaching_notes: updated }),
+        body: JSON.stringify({ id: agentUUID, coaching_notes: updated }),
       })
       setAgentData((prev: any) => ({ ...prev, coaching_notes: updated }))
       setCoachingNote('')
@@ -320,7 +338,7 @@ export default function AgentProfilePage({ params }: { params: { id: string } })
     fontSize: '11px', outline: 'none', boxSizing: 'border-box' as const, textAlign: 'center' as const,
   }
 
-  if (!base) return (
+  if (!base && !loading) return (
     <div style={{ padding: '40px', textAlign: 'center', color: '#7A90A8', fontFamily: 'system-ui' }}>
       Agent not found. <a href="/dashboard/team" style={{ color: '#00E5A0' }}>Back to Team</a>
     </div>
