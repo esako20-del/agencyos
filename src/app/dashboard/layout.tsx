@@ -5,6 +5,7 @@ import { usePathname } from 'next/navigation'
 const navItems = [
   { href: '/dashboard', label: 'Dashboard', icon: '⬡' },
   { href: '/dashboard/team', label: 'Team', icon: '◎' },   { href: '/dashboard/leaderboard', label: 'Leaderboard', icon: '▲' },
+  { href: '/dashboard/reports', label: 'Reports', icon: '▤' },
   { href: '/dashboard/report', label: 'Daily Report', icon: '▷' },
 ]
 
@@ -26,7 +27,7 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
         {/* Nav */}
         <nav style={{ flex: 1, padding: '12px 0', overflowY: 'auto' }}>
           {navItems.map(item => {
-            const isActive = item.href === '/dashboard' ? pathname === '/dashboard' : pathname.startsWith(item.href)
+            const isActive = item.href === '/dashboard' ? pathname === '/dashboard' : (pathname === item.href || pathname.startsWith(item.href + '/'))
             return (
               <Link key={item.href} href={item.href} style={{ textDecoration: 'none' }}>
                 <div style={{
