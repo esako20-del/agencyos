@@ -9,7 +9,7 @@ const RANK_COLORS = ['#F59E0B', '#94A3B8', '#B45309']
 
 type Period = 'day' | 'week' | 'month' | 'ytd'
 const TABS: { key: Period; label: string }[] = [
-  { key: 'day', label: 'Daily' }, { key: 'week', label: 'Weekly' }, { key: 'month', label: 'Monthly' }, { key: 'ytd', label: 'YTD' },
+  { key: 'day', label: 'Yesterday' }, { key: 'week', label: 'Weekly' }, { key: 'month', label: 'Monthly' }, { key: 'ytd', label: 'YTD' },
 ]
 
 interface Row {
