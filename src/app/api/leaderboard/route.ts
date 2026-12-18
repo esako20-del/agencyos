@@ -23,7 +23,7 @@ export async function GET(req: NextRequest) {
   const q = new URL(req.url).searchParams
   const today = todayET()
   const period = (q.get('period') || 'day') as Period
-  const anchorIn = q.get('date') || today
+  const anchorIn = q.get('date') || (period === 'day' ? addDays(today, -1) : today)
   const rank = q.get('rank') === 'net' ? 'net' : 'submitted'
 
   if (PERIODS.indexOf(period) < 0) return NextResponse.json({ error: 'period must be day, week, month or ytd' }, { status: 400 })
