@@ -70,7 +70,7 @@ export default function ReportPage() {
             type="date"
             value={date}
             onChange={e => setDate(e.target.value)}
-            style={{ background: '#111820', border: '1px solid #1C2A3A', borderRadius: '8px', padding: '7px 12px', color: '#ECF0F5', fontSize: '12px', outline: 'none', cursor: 'pointer' }}
+            style={{ background: '#111820', border: '1px solid #1C2A3A', borderRadius: '8px', padding: '7px 12px', color: '#ECF0F5', fontSize: '12px', outline: 'none', cursor: 'pointer', colorScheme: 'dark' }}
           />
           <button onClick={() => setDate(todayStr())}
             style={{ background: '#00E5A0', color: '#000', border: 'none', borderRadius: '8px', padding: '7px 14px', fontSize: '11px', fontWeight: '700', cursor: 'pointer' }}>
