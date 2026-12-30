@@ -147,13 +147,42 @@ export default function LeaderboardView() {
           {lb.dataNote && <div style={{ fontSize: '11px', color: '#F59E0B', background: 'rgba(245,158,11,0.07)', border: '1px solid rgba(245,158,11,0.25)', borderRadius: '8px', padding: '8px 12px', marginBottom: '10px' }}>{lb.dataNote}</div>}
           {showNet && lb.team.pendingNetMonths > 0 && <div style={{ fontSize: '11px', color: '#7A90A8', background: '#0C1018', border: '1px solid #1C2A3A', borderRadius: '8px', padding: '8px 12px', marginBottom: '10px' }}>Net has not been entered yet for {lb.team.pendingNetMonths} month{lb.team.pendingNetMonths > 1 ? 's' : ''} in this period. Agents without Net show “—”.</div>}
 
+          {/* Podium */}
+          {(() => {
+            const top = lb.rows.filter(r => r.rank && r.rank <= 3).sort((a, b) => (a.rank as number) - (b.rank as number))
+            if (top.length === 0) return null
+            const order = [top.find(r => r.rank === 2), top.find(r => r.rank === 1), top.find(r => r.rank === 3)].filter(Boolean) as Row[]
+            const heights: Record<number, number> = { 1: 170, 2: 140, 3: 120 }
+            const medals: Record<number, { c: string; label: string }> = { 1: { c: '#F5B301', label: '1st' }, 2: { c: '#C0CAD6', label: '2nd' }, 3: { c: '#CD7F32', label: '3rd' } }
+            return (
+              <div style={{ display: 'flex', gap: '12px', alignItems: 'flex-end', justifyContent: 'center', marginBottom: '16px', flexWrap: 'wrap' }}>
+                {order.map(r => {
+                  const m = medals[r.rank as number]
+                  const val = useNetRank ? r.net : r.submitted
+                  return (
+                    <div key={r.id} onClick={() => { window.location.href = `/dashboard/team/${r.id}` }}
+                      style={{ flex: '1 1 200px', maxWidth: '280px', minHeight: `${heights[r.rank as number]}px`, cursor: 'pointer', textAlign: 'center', padding: '16px 14px', borderRadius: '14px',
+                        background: `linear-gradient(180deg, ${m.c}26 0%, #0C1018 100%)`, border: `1px solid ${m.c}88`, boxShadow: `0 0 24px ${m.c}22`,
+                        display: 'flex', flexDirection: 'column', justifyContent: 'center', gap: '6px', animation: `lbfade 0.5s ease ${r.rank === 1 ? 0.25 : r.rank === 2 ? 0.1 : 0.4}s both` }}>
+                      <div style={{ fontSize: r.rank === 1 ? '34px' : '28px', fontWeight: 900, color: m.c, lineHeight: 1 }}>#{r.rank}</div>
+                      <div style={{ fontSize: '10px', letterSpacing: '2px', textTransform: 'uppercase', color: m.c, fontWeight: 700 }}>{m.label} place</div>
+                      <div style={{ fontSize: '16px', fontWeight: 800, color: '#ECF0F5' }}>{r.full_name}</div>
+                      <div style={{ fontSize: r.rank === 1 ? '24px' : '20px', fontWeight: 800, color: m.c }}>{money(val)}</div>
+                      <div style={{ fontSize: '11px', color: '#7A90A8' }}>{r.sales || 0} sales · {r.sits || 0} sits</div>
+                    </div>
+                  )
+                })}
+              </div>
+            )
+          })()}
+
           {/* Table */}
           <div style={{ background: '#0C1018', border: '1px solid #1C2A3A', borderRadius: '12px', overflow: 'hidden' }}>
             <div style={{ display: 'grid', gridTemplateColumns: cols, padding: '10px 16px', background: '#111820', borderBottom: '1px solid #1C2A3A' }}>
               {heads.map(h => <div key={h} style={{ fontSize: '9px', color: '#3D5068', textTransform: 'uppercase', letterSpacing: '1px', fontWeight: 600 }}>{h}</div>)}
             </div>
 
-            {lb.rows.map((r, i) => {
+            {lb.rows.filter(r => !(r.rank && r.rank <= 3)).map((r, i) => {
               const tierColor = TIER_COLORS[r.tier || ''] || '#7A90A8'
               const rankColor = r.rank && r.rank <= 3 ? RANK_COLORS[r.rank - 1] : '#3D5068'
               const barVal = useNetRank ? r.net || 0 : r.submitted
