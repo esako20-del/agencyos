@@ -52,6 +52,8 @@ export async function GET(req: NextRequest) {
 
   const agents = (dayRep.agents || []).slice().sort((a, b) => (b.alp - a.alp) || a.full_name.localeCompare(b.full_name))
   const ranked = agents.filter(a => a.alp > 0)
+  const top3 = ranked.slice(0, 3)
+  const sellers = agents.filter(a => a.sales > 0)
   const missing = agents.filter(a => a.reports === 0).map(a => a.full_name)
   const t = dayRep.totals
   const mt = monRep.totals
@@ -62,8 +64,11 @@ export async function GET(req: NextRequest) {
   const card = (label: string, value: string) =>
     `<td style="background:#111820;border:1px solid #1C2A3A;border-radius:8px;padding:10px 12px;text-align:center;"><div style="font-size:10px;color:#7A90A8;text-transform:uppercase;letter-spacing:1px;">${label}</div><div style="font-size:20px;font-weight:800;color:#00E5A0;margin-top:3px;">${value}</div></td>`
 
-  const rows = ranked.map((a, i) =>
-    `<tr><td style="${td}font-weight:800;">${i < 3 ? medals[i] : i + 1}</td><td style="${td}font-weight:600;">${esc(a.full_name)}</td><td style="${td}color:#00E5A0;font-weight:700;">${money(a.alp)}</td><td style="${td}">${a.sales || '—'}</td><td style="${td}">${a.sits || '—'}</td><td style="${td}">${pct(a.showRatio, a.appointments > 0)}</td><td style="${td}">${pct(a.closeRatio, a.sits > 0)}</td></tr>`).join('')
+  const rows = sellers.map((a, i) =>
+    `<tr><td style="${td}font-weight:800;">${i + 1}</td><td style="${td}font-weight:600;">${esc(a.full_name)}</td><td style="${td}color:#00E5A0;font-weight:700;">${money(a.alp)}</td><td style="${td}">${a.sales || '—'}</td><td style="${td}">${a.sits || '—'}</td><td style="${td}">${pct(a.showRatio, a.appointments > 0)}</td><td style="${td}">${pct(a.closeRatio, a.sits > 0)}</td></tr>`).join('')
+
+  const podium = top3.map((a, i) =>
+    `<tr><td style="${td}font-size:20px;width:34px;">${medals[i]}</td><td style="${td}font-weight:700;font-size:14px;">${esc(a.full_name)}</td><td style="${td}color:#00E5A0;font-weight:800;font-size:15px;text-align:right;">${money(a.alp)}</td><td style="${td}color:#7A90A8;text-align:right;">${a.sales} sale${a.sales === 1 ? '' : 's'}</td></tr>`).join('')
 
   const missingHtml = missing.length
     ? `<div style="margin-top:18px;padding:12px 14px;border:1px solid #F59E0B55;background:#F59E0B14;border-radius:8px;"><div style="font-size:12px;font-weight:700;color:#F59E0B;margin-bottom:6px;">Did not submit numbers for ${esc(prettyDay(day).split(',')[0])} (${missing.length})</div><div style="font-size:13px;color:#ECF0F5;">${missing.map(esc).join(' · ')}</div></div>`
@@ -76,15 +81,20 @@ export async function GET(req: NextRequest) {
     <table role="presentation" width="100%" cellspacing="6" cellpadding="0" style="margin:0 -6px 8px;"><tr>
       ${card('Team ALP', money(t.alp))}${card('Sales', String(t.sales))}${card('Show %', pct(t.showRatio, t.appointments > 0))}${card('Close %', pct(t.closeRatio, t.sits > 0))}${card('Reports in', String(t.reports))}
     </tr></table>
+    <table role="presentation" width="100%" cellspacing="6" cellpadding="0" style="margin:0 -6px 8px;"><tr>
+      ${card('Appointments', String(t.appointments))}${card('Sits', String(t.sits))}${card('Referral ALP', money(t.refAlp))}
+    </tr></table>
     <div style="font-size:12px;color:#7A90A8;margin-bottom:14px;">Month to date: <b style="color:#ECF0F5;">${money(mt.alp)}</b> submitted · ${mt.sales} sales · ${mt.sits} sits</div>
-    <div style="font-size:12px;font-weight:700;color:#ECF0F5;margin:6px 0;">Scoreboard</div>
-    ${ranked.length ? `<table width="100%" cellspacing="0" cellpadding="0" style="border-collapse:collapse;"><tr><th style="${th}">#</th><th style="${th}">Agent</th><th style="${th}">ALP</th><th style="${th}">Sales</th><th style="${th}">Sits</th><th style="${th}">Show</th><th style="${th}">Close</th></tr>${rows}</table>` : `<div style="font-size:13px;color:#7A90A8;padding:10px 0;">No production reported for this day.</div>`}
+    <div style="font-size:12px;font-weight:700;color:#ECF0F5;margin:6px 0;">Top 3 yesterday</div>
+    ${top3.length ? `<table width="100%" cellspacing="0" cellpadding="0" style="border-collapse:collapse;margin-bottom:16px;">${podium}</table>` : `<div style="font-size:13px;color:#7A90A8;padding:6px 0 16px;">No production reported for this day.</div>`}
+    <div style="font-size:12px;font-weight:700;color:#ECF0F5;margin:6px 0;">Everyone who made a sale (${sellers.length})</div>
+    ${sellers.length ? `<table width="100%" cellspacing="0" cellpadding="0" style="border-collapse:collapse;"><tr><th style="${th}">#</th><th style="${th}">Agent</th><th style="${th}">ALP</th><th style="${th}">Sales</th><th style="${th}">Sits</th><th style="${th}">Show</th><th style="${th}">Close</th></tr>${rows}</table>` : `<div style="font-size:13px;color:#7A90A8;padding:10px 0;">No sales reported for this day.</div>`}
     ${missingHtml}
     <div style="margin-top:18px;font-size:11px;color:#3D5068;">Submitted numbers come from the daily JotForm. <a href="https://agencyos-silk-pi.vercel.app/dashboard/team" style="color:#00E5A0;">Open the full leaderboard</a></div>
   </div></div>`
 
-  const text = `Nuro Agency morning report - ${prettyDay(day)}\nTeam ALP: ${money(t.alp)} | Sales: ${t.sales} | Reports in: ${t.reports}\nMonth to date: ${money(mt.alp)}\n\n` +
-    ranked.map((a, i) => `${i + 1}. ${a.full_name} - ${money(a.alp)} (${a.sales} sales, ${a.sits} sits)`).join('\n') +
+  const text = `Nuro Agency morning report - ${prettyDay(day)}\nTeam ALP: ${money(t.alp)} | Sales: ${t.sales} | Appointments: ${t.appointments} | Sits: ${t.sits} | Referral ALP: ${money(t.refAlp)} | Reports in: ${t.reports}\nMonth to date: ${money(mt.alp)}\n\nEveryone who made a sale:\n` +
+    sellers.map((a, i) => `${i + 1}. ${a.full_name} - ${money(a.alp)} (${a.sales} sales, ${a.sits} sits)`).join('\n') +
     `\n\nDid not submit: ${missing.length ? missing.join(', ') : 'nobody, all active agents submitted'}`
 
   const transporter = nodemailer.createTransport({ service: 'gmail', auth: { user, pass } })
