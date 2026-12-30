@@ -7,9 +7,9 @@ const TIER_COLORS: Record<string, string> = {
 const TIER_LABELS: Record<string, string> = { s_tier: 'S', a_tier: 'A', b_tier: 'B', c_tier: 'C', t_tier: 'T', i_tier: 'I', new: 'N' }
 const RANK_COLORS = ['#F59E0B', '#94A3B8', '#B45309']
 
-type Period = 'day' | 'week' | 'month' | 'ytd'
+type Period = 'day' | 'week' | 'month' | 'ytd' | 'custom'
 const TABS: { key: Period; label: string }[] = [
-  { key: 'day', label: 'Yesterday' }, { key: 'week', label: 'Weekly' }, { key: 'month', label: 'Monthly' }, { key: 'ytd', label: 'YTD' },
+  { key: 'day', label: 'Yesterday' }, { key: 'week', label: 'Weekly' }, { key: 'month', label: 'Monthly' }, { key: 'ytd', label: 'YTD' }, { key: 'custom', label: 'Custom' },
 ]
 
 interface Row {
@@ -31,6 +31,11 @@ const pctFmt = (v: number, any: boolean) => (any ? `${v}%` : '—')
 const d = (ymd: string) => new Date(`${ymd}T12:00:00`)
 
 function periodLabel(lb: LB): string {
+  if (lb.period === 'custom') {
+    const a = d(lb.range.from).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' })
+    const b = d(lb.range.to).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' })
+    return lb.range.from === lb.range.to ? a : `${a} – ${b}`
+  }
   if (lb.period === 'day') return d(lb.range.from).toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric', year: 'numeric' })
   if (lb.period === 'week') {
     const a = d(lb.range.from).toLocaleDateString('en-US', { month: 'short', day: 'numeric' })
@@ -45,6 +50,9 @@ function periodLabel(lb: LB): string {
 export default function LeaderboardView() {
   const [period, setPeriod] = useState<Period>('day')
   const [anchor, setAnchor] = useState<string | null>(null) // null = current period
+  const [cFrom, setCFrom] = useState('')
+  const [cTo, setCTo] = useState('')
+  const [cApplied, setCApplied] = useState<{ from: string; to: string } | null>(null)
   const [rank, setRank] = useState<'submitted' | 'net'>('submitted')
   const [lb, setLb] = useState<LB | null>(null)
   const [loading, setLoading] = useState(true)
@@ -54,9 +62,10 @@ export default function LeaderboardView() {
   useEffect(() => {
     let cancelled = false
     async function load() {
+      if (period === 'custom' && !cApplied) { setLb(null); setError(''); setLoading(false); return }
       setLoading(true); setError(''); setGrown(false)
       try {
-        const qs = `period=${period}&rank=${rank}${anchor ? `&date=${anchor}` : ''}`
+        const qs = period === 'custom' && cApplied ? `period=custom&from=${cApplied.from}&to=${cApplied.to}` : `period=${period}&rank=${rank}${anchor ? `&date=${anchor}` : ''}`
         const res = await fetch(`/api/leaderboard?${qs}`, { cache: 'no-store' })
         const json = await res.json()
         if (cancelled) return
@@ -69,7 +78,7 @@ export default function LeaderboardView() {
     }
     load()
     return () => { cancelled = true }
-  }, [period, anchor, rank])
+  }, [period, anchor, rank, cApplied])
 
   const switchPeriod = (p: Period) => { setPeriod(p); setAnchor(null) }
 
@@ -107,12 +116,30 @@ export default function LeaderboardView() {
         ))}
       </div>
 
+      {/* Custom date range */}
+      {period === 'custom' && (
+        <div style={{ display: 'flex', alignItems: 'center', gap: '10px', flexWrap: 'wrap', marginBottom: '14px' }}>
+          <span style={{ fontSize: '10px', color: '#3D5068', textTransform: 'uppercase', letterSpacing: '1px' }}>From</span>
+          <input type="date" value={cFrom} onChange={e => setCFrom(e.target.value)} style={dateInput} />
+          <span style={{ fontSize: '10px', color: '#3D5068', textTransform: 'uppercase', letterSpacing: '1px' }}>To</span>
+          <input type="date" value={cTo} onChange={e => setCTo(e.target.value)} style={dateInput} />
+          <button
+            disabled={!cFrom || !cTo || cFrom > cTo}
+            onClick={() => setCApplied({ from: cFrom, to: cTo })}
+            style={{ background: !cFrom || !cTo || cFrom > cTo ? '#111820' : '#00E5A0', color: !cFrom || !cTo || cFrom > cTo ? '#3D5068' : '#000', border: 'none', borderRadius: '8px', padding: '8px 16px', fontSize: '12px', fontWeight: 700, cursor: !cFrom || !cTo || cFrom > cTo ? 'default' : 'pointer' }}>
+            Show leaderboard
+          </button>
+          {cFrom && cTo && cFrom > cTo && <span style={{ fontSize: '11px', color: '#FCA5A5' }}>Start date must be before the end date</span>}
+        </div>
+      )}
+      {period === 'custom' && !cApplied && <div style={{ color: '#7A90A8', fontSize: '12px', padding: '10px 0 30px' }}>Pick a start and end date, then press Show leaderboard.</div>}
+
       {/* Navigator + rank toggle */}
       <div style={{ display: 'flex', alignItems: 'center', gap: '12px', flexWrap: 'wrap', marginBottom: '14px' }}>
-        <button disabled={!lb} onClick={() => lb && setAnchor(lb.prev)} style={navBtn(!!lb)}>←</button>
-        <div style={{ fontSize: '15px', fontWeight: 700, minWidth: '200px', textAlign: 'center' }}>{lb ? periodLabel(lb) : '…'}</div>
-        <button disabled={!lb || !lb.next} onClick={() => lb && lb.next && setAnchor(lb.next)} style={navBtn(!!lb && !!lb.next)}>→</button>
-        {anchor && <button onClick={() => setAnchor(null)} style={{ ...navBtn(true), fontSize: '11px', padding: '6px 12px' }}>Back to current</button>}
+        {period !== 'custom' && <button disabled={!lb} onClick={() => lb && setAnchor(lb.prev)} style={navBtn(!!lb)}>←</button>}
+        <div style={{ fontSize: '15px', fontWeight: 700, minWidth: '200px', textAlign: 'center' }}>{lb ? periodLabel(lb) : period === 'custom' ? '' : '…'}</div>
+        {period !== 'custom' && <button disabled={!lb || !lb.next} onClick={() => lb && lb.next && setAnchor(lb.next)} style={navBtn(!!lb && !!lb.next)}>→</button>}
+        {period !== 'custom' && anchor && <button onClick={() => setAnchor(null)} style={{ ...navBtn(true), fontSize: '11px', padding: '6px 12px' }}>Back to current</button>}
 
         {showNet && (
           <div style={{ marginLeft: 'auto', display: 'flex', alignItems: 'center', gap: '8px' }}>
@@ -239,6 +266,7 @@ export default function LeaderboardView() {
   )
 }
 
+const dateInput: React.CSSProperties = { background: '#111820', border: '1px solid #1C2A3A', borderRadius: '8px', padding: '7px 12px', color: '#ECF0F5', fontSize: '12px', outline: 'none', cursor: 'pointer', colorScheme: 'dark' }
 const cell: React.CSSProperties = { fontSize: '12px', color: '#B8C4D2' }
 function navBtn(enabled: boolean): React.CSSProperties {
   return { background: '#111820', border: '1px solid #1C2A3A', color: enabled ? '#ECF0F5' : '#3D5068', borderRadius: '8px', padding: '6px 14px', fontSize: '14px', fontWeight: 700, cursor: enabled ? 'pointer' : 'default' }
