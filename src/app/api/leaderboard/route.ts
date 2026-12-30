@@ -9,8 +9,8 @@ const NO_CACHE = { 'Cache-Control': 'no-store, no-cache, must-revalidate' }
 // JotForm reporting began in May 2026. Earlier months only have Net (manual) numbers.
 const JOTFORM_START = '2026-05-01'
 
-type Period = 'day' | 'week' | 'month' | 'ytd'
-const PERIODS: Period[] = ['day', 'week', 'month', 'ytd']
+type Period = 'day' | 'week' | 'month' | 'ytd' | 'custom'
+const PERIODS: Period[] = ['day', 'week', 'month', 'ytd', 'custom']
 
 function shiftMonth(ymd: string, delta: number): string {
   const d = parseYMD(monthStart(ymd))
@@ -31,7 +31,17 @@ export async function GET(req: NextRequest) {
 
   // Work out the range, plus the previous / next anchor dates for the arrows
   let from: string, to: string, prev: string, next: string | null
-  if (period === 'day') {
+  if (period === 'custom') {
+    const f = q.get('from') || ''
+    const t = q.get('to') || ''
+    if (!isValidYMD(f) || !isValidYMD(t)) return NextResponse.json({ error: 'Pick a start and end date' }, { status: 400 })
+    if (f > t) return NextResponse.json({ error: 'Start date must be on or before the end date' }, { status: 400 })
+    if (f > today) return NextResponse.json({ error: 'Start date is in the future' }, { status: 400 })
+    from = f
+    to = t > today ? today : t
+    prev = f
+    next = null
+  } else if (period === 'day') {
     from = to = anchorIn
     prev = addDays(anchorIn, -1)
     next = anchorIn < today ? addDays(anchorIn, 1) : null
