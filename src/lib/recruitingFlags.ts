@@ -20,6 +20,8 @@ export interface FlagInput {
   licensed_at?: string | null
   expectations_meeting_at?: string | null
   training_started_at?: string | null
+  agent_id?: string | null
+  left_agency?: boolean | null
 }
 
 const RANK: { [k: string]: number } = { none: 0, green: 1, yellow: 2, red: 3 }
@@ -43,7 +45,11 @@ const plural = (n: number) => (n === 1 ? 'day' : 'days')
 
 export function getFlag(c: FlagInput, today: string, nowMs: number): Flag {
   const s = c.stage
-  if (['dropped', 'needs_review', 'training', 'release_passed', 'presenting', 'first_sale'].indexOf(s) >= 0) return F('none', '')
+  if (s === 'dropped' || s === 'needs_review') return F('none', '')
+  // once in training they must exist on the agent roster so their daily numbers count
+  if (['training', 'release_passed', 'presenting', 'first_sale'].indexOf(s) >= 0) {
+    return !c.agent_id && !c.left_agency ? F('yellow', 'Not linked to an agent on the roster yet') : F('none', '')
+  }
 
   if (s === 'new_hire') {
     const sinceHire = dayDiff(c.hire_date, today)
