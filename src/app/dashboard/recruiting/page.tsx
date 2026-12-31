@@ -9,6 +9,7 @@ interface Candidate {
   stage: string; stage_entered_at: string; dropped_reason: string | null
   next_action: string | null; notes: string | null; vendor_note: string | null; billing_status: string; replacement_requested: boolean
   licensing_status: string | null; exam_attempts: number; exam_result: string | null
+  next_action_due: string | null; exam_date: string | null; vendor_notified_at: string | null; left_agency: boolean; updated_at: string
 }
 
 const STAGES: { key: string; label: string; color: string }[] = [
@@ -61,7 +62,8 @@ export default function RecruitingPage() {
   const [stageFilter, setStageFilter] = useState('active')
   const [ownerFilter, setOwnerFilter] = useState('')
   const [sourceFilter, setSourceFilter] = useState('')
-  const [open, setOpen] = useState<string | null>(null)
+  const [view, setView] = useState<'board' | 'list'>('board')
+  const [picked, setPicked] = useState<string | null>(null)
   const [showAdd, setShowAdd] = useState(false)
   const [form, setForm] = useState(emptyForm())
   const [saving, setSaving] = useState(false)
@@ -91,8 +93,7 @@ export default function RecruitingPage() {
   }
 
   const q = search.trim().toLowerCase()
-  const shown = list.filter(c => {
-    if (stageFilter === 'active' ? (c.stage === 'dropped') : stageFilter !== 'all' && c.stage !== stageFilter) return false
+  const base = list.filter(c => {
     if (ownerFilter && (c.owner || '') !== ownerFilter) return false
     if (sourceFilter && c.source !== sourceFilter) return false
     if (q) {
@@ -101,6 +102,8 @@ export default function RecruitingPage() {
     }
     return true
   })
+  const shown = base.filter(c => (stageFilter === 'active' ? c.stage !== 'dropped' : stageFilter === 'all' ? true : c.stage === stageFilter))
+  const selected = picked ? list.find(c => c.id === picked) || null : null
 
   const count = (fn: (c: Candidate) => boolean) => list.filter(fn).length
   const tiles = [
@@ -121,7 +124,14 @@ export default function RecruitingPage() {
           <h1 style={{ fontSize: '26px', fontWeight: 800, color: '#fff', margin: 0 }}>Recruiting</h1>
           <p style={{ fontSize: '12px', color: '#4A6070', margin: '6px 0 18px' }}>Every prospect from the vendor and your own recruits, including the ones who dropped off.</p>
         </div>
+        <div style={{ display: 'flex', gap: '10px', alignItems: 'center' }}>
+        <div style={{ display: 'flex', border: '1px solid #1C2A3A', borderRadius: '8px', overflow: 'hidden' }}>
+          {(['board', 'list'] as const).map(v => (
+            <button key={v} onClick={() => setView(v)} style={{ background: view === v ? '#1C2A3A' : 'transparent', color: view === v ? '#fff' : '#7A90A8', border: 'none', padding: '9px 14px', fontSize: '12px', fontWeight: 700, cursor: 'pointer', textTransform: 'capitalize' }}>{v}</button>
+          ))}
+        </div>
         <button onClick={() => { setShowAdd(s => !s); setFormError('') }} style={{ background: '#00E5A0', color: '#000', fontWeight: 800, fontSize: '12px', border: 'none', borderRadius: '8px', padding: '10px 16px', cursor: 'pointer' }}>{showAdd ? 'Close' : '+ Add candidate'}</button>
+        </div>
       </div>
 
       <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(170px, 1fr))', gap: '12px', marginBottom: '18px' }}>
@@ -158,11 +168,11 @@ export default function RecruitingPage() {
 
       <div style={{ display: 'flex', gap: '10px', flexWrap: 'wrap', marginBottom: '14px' }}>
         <input style={{ ...inputStyle, width: '260px' }} placeholder="Search name, email, phone, state" value={search} onChange={e => setSearch(e.target.value)} />
-        <select style={sel({ width: 'auto' })} value={stageFilter} onChange={e => setStageFilter(e.target.value)}>
+        {view === 'list' && <select style={sel({ width: 'auto' })} value={stageFilter} onChange={e => setStageFilter(e.target.value)}>
           <option value="active">Everyone except dropped</option>
           <option value="all">Everyone, including dropped</option>
           {STAGES.map(s => <option key={s.key} value={s.key}>{s.label}</option>)}
-        </select>
+        </select>}
         <select style={sel({ width: 'auto' })} value={ownerFilter} onChange={e => setOwnerFilter(e.target.value)}>
           <option value="">All owners</option>
           {OWNERS.map(o => <option key={o} value={o}>{o}</option>)}
@@ -171,12 +181,12 @@ export default function RecruitingPage() {
           <option value="">All sources</option>
           {SOURCES.map(s => <option key={s} value={s}>{s}</option>)}
         </select>
-        <div style={{ alignSelf: 'center', fontSize: '12px', color: '#4A6070' }}>{shown.length} shown</div>
+        <div style={{ alignSelf: 'center', fontSize: '12px', color: '#4A6070' }}>{view === 'board' ? base.length : shown.length} shown</div>
       </div>
 
       {error && <div style={{ background: '#1a0c0c', border: '1px solid #EF4444', color: '#FCA5A5', borderRadius: '8px', padding: '10px 14px', marginBottom: '14px', fontSize: '13px' }}>{error}</div>}
 
-      {loading ? <div style={{ color: '#4A6070', fontSize: '13px' }}>Loading…</div> : (
+      {loading ? <div style={{ color: '#4A6070', fontSize: '13px' }}>Loading…</div> : view === 'list' ? (
         <div style={{ background: '#0C1018', border: '1px solid #1C2A3A', borderRadius: '12px', overflowX: 'auto' }}>
           <table style={{ borderCollapse: 'collapse', width: '100%' }}>
             <thead><tr>
@@ -187,10 +197,9 @@ export default function RecruitingPage() {
               {shown.length === 0 && <tr><td colSpan={9} style={{ padding: '22px', textAlign: 'center', color: '#4A6070', fontSize: '13px' }}>No one matches.</td></tr>}
               {shown.map(c => {
                 const st = STAGE[c.stage] || { label: c.stage, color: '#7A90A8' }
-                const isOpen = open === c.id
-                return [
-                  <tr key={c.id} onClick={() => setOpen(isOpen ? null : c.id)} style={{ borderTop: '1px solid #111C28', cursor: 'pointer', background: isOpen ? 'rgba(0,229,160,0.04)' : 'transparent' }}>
-                    <td style={{ padding: '10px 12px', fontSize: '13px', fontWeight: 600, color: '#E2EAF4', whiteSpace: 'nowrap' }}>{c.first_name} {c.last_name || ''}</td>
+                return (
+                  <tr key={c.id} onClick={() => setPicked(c.id)} style={{ borderTop: '1px solid #111C28', cursor: 'pointer' }}>
+                    <td style={{ padding: '10px 12px', fontSize: '13px', fontWeight: 600, color: '#E2EAF4', whiteSpace: 'nowrap' }}>{c.first_name} {c.last_name || ''}{c.left_agency ? <span style={{ color: '#EF4444', fontSize: '10px', marginLeft: '6px' }}>LEFT</span> : null}</td>
                     <td style={{ padding: '10px 12px', whiteSpace: 'nowrap' }}><span style={{ fontSize: '11px', fontWeight: 700, color: st.color, border: '1px solid ' + st.color + '55', background: st.color + '14', borderRadius: '999px', padding: '3px 10px' }}>{st.label}</span></td>
                     <td style={{ padding: '10px 12px', fontSize: '12px', color: '#7A90A8' }}>{c.stage === 'dropped' || c.stage === 'needs_review' ? '—' : daysSince(c.stage_entered_at) + 'd'}</td>
                     <td style={{ padding: '10px 12px', fontSize: '12px', color: c.owner ? '#E2EAF4' : '#4A6070' }}>{c.owner || '—'}</td>
@@ -199,29 +208,148 @@ export default function RecruitingPage() {
                     <td style={{ padding: '10px 12px', fontSize: '12px', color: '#7A90A8' }}>{c.state || '—'}</td>
                     <td style={{ padding: '10px 12px', fontSize: '12px', color: '#7A90A8', whiteSpace: 'nowrap' }}>{fmtPhone(c.phone) || '—'}</td>
                     <td style={{ padding: '10px 12px', fontSize: '12px', color: '#7A90A8' }}>{c.email || '—'}</td>
-                  </tr>,
-                  isOpen ? (
-                    <tr key={c.id + '-d'} style={{ background: 'rgba(0,229,160,0.04)' }}>
-                      <td colSpan={9} style={{ padding: '4px 12px 16px 12px', fontSize: '12px', color: '#B7C4D4', lineHeight: 1.6 }}>
-                        {c.dropped_reason && <div><b style={{ color: '#EF4444' }}>Dropped:</b> {c.dropped_reason}</div>}
-                        {c.next_action && <div><b style={{ color: '#F59E0B' }}>To do:</b> {c.next_action}</div>}
-                        {c.notes && <div><b style={{ color: '#7A90A8' }}>Notes:</b> {c.notes}</div>}
-                        {c.vendor_note && <div><b style={{ color: '#7A90A8' }}>Vendor note:</b> {c.vendor_note}</div>}
-                        <div style={{ color: '#7A90A8' }}>
-                          Billing: {c.billing_status.replace('_', ' ')}{c.replacement_requested ? ' · replacement requested' : ''}
-                          {c.source_name ? ' · ' + c.source_name : ''}
-                          {c.licensing_status ? ' · ' + c.licensing_status : ''}
-                          {c.exam_attempts ? ' · exam attempts: ' + c.exam_attempts + (c.exam_result ? ' (' + c.exam_result + ')' : '') : ''}
-                        </div>
-                      </td>
-                    </tr>
-                  ) : null,
-                ]
+                  </tr>
+                )
               })}
             </tbody>
           </table>
         </div>
+      ) : (
+        <div style={{ display: 'flex', gap: '12px', overflowX: 'auto', paddingBottom: '14px', alignItems: 'flex-start' }}>
+          {STAGES.map(s => {
+            const col = base.filter(c => c.stage === s.key)
+            return (
+              <div key={s.key} style={{ minWidth: '230px', width: '230px', background: '#0C1018', border: '1px solid #1C2A3A', borderRadius: '12px', flexShrink: 0 }}>
+                <div style={{ padding: '10px 12px', borderBottom: '1px solid #111C28', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                  <span style={{ fontSize: '11px', fontWeight: 800, color: s.color, letterSpacing: '0.04em' }}>{s.label}</span>
+                  <span style={{ fontSize: '11px', color: '#4A6070', fontWeight: 700 }}>{col.length}</span>
+                </div>
+                <div style={{ padding: '8px', display: 'flex', flexDirection: 'column', gap: '8px', maxHeight: '68vh', overflowY: 'auto', minHeight: '40px' }}>
+                  {col.map(c => (
+                    <div key={c.id} onClick={() => setPicked(c.id)} style={{ background: '#080B10', border: '1px solid #1C2A3A', borderRadius: '8px', padding: '9px 10px', cursor: 'pointer' }}>
+                      <div style={{ fontSize: '13px', fontWeight: 700, color: '#E2EAF4' }}>{c.first_name} {c.last_name || ''}</div>
+                      <div style={{ fontSize: '11px', color: '#7A90A8', marginTop: '3px' }}>
+                        {c.owner || 'No owner'}{c.state ? ' · ' + c.state : ''}{c.stage !== 'dropped' && c.stage !== 'needs_review' ? ' · ' + daysSince(c.stage_entered_at) + 'd' : ''}
+                      </div>
+                      {c.left_agency && <div style={{ fontSize: '10px', color: '#EF4444', fontWeight: 700, marginTop: '3px' }}>LEFT THE AGENCY</div>}
+                      {c.next_action && <div style={{ fontSize: '11px', color: '#F59E0B', marginTop: '4px' }}>{c.next_action}</div>}
+                    </div>
+                  ))}
+                </div>
+              </div>
+            )
+          })}
+        </div>
       )}
+
+      {selected && <Panel key={selected.id + selected.updated_at} c={selected} onClose={() => setPicked(null)} onSaved={load} />}
+    </div>
+  )
+}
+
+const PIPELINE = STAGES.filter(s => s.key !== 'needs_review' && s.key !== 'dropped')
+
+function Panel({ c, onClose, onSaved }: { c: Candidate; onClose: () => void; onSaved: () => Promise<void> }) {
+  const [f, setF] = useState({
+    first_name: c.first_name || '', last_name: c.last_name || '', email: c.email || '', phone: fmtPhone(c.phone), state: c.state || '',
+    hire_date: c.hire_date || '', source: c.source || 'Vendor', source_name: c.source_name || '', owner: c.owner || '',
+    billing_status: c.billing_status || 'billable', replacement_requested: !!c.replacement_requested,
+    vendor_notified_at: c.vendor_notified_at ? c.vendor_notified_at.slice(0, 10) : '',
+    exam_date: c.exam_date || '', exam_attempts: String(c.exam_attempts || 0), exam_result: c.exam_result || '',
+    next_action: c.next_action || '', next_action_due: c.next_action_due || '', notes: c.notes || '', left_agency: !!c.left_agency,
+  })
+  const [stage, setStage] = useState(c.stage)
+  const [stageDate, setStageDate] = useState(todayET())
+  const [reason, setReason] = useState(c.dropped_reason || '')
+  const [busy, setBusy] = useState(false)
+  const [err, setErr] = useState('')
+
+  const call = async (payload: any) => {
+    setBusy(true); setErr('')
+    try {
+      const res = await fetch('/api/candidates', { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ id: c.id, ...payload }) })
+      const json = await res.json()
+      if (!res.ok || json.error) throw new Error(json.error || 'Could not save')
+      await onSaved(); onClose()
+    } catch (e: any) { setErr(e.message || 'Could not save') }
+    setBusy(false)
+  }
+
+  const idx = PIPELINE.findIndex(s => s.key === c.stage)
+  const next = idx >= 0 && idx < PIPELINE.length - 1 ? PIPELINE[idx + 1] : null
+  const st = STAGE[c.stage] || { label: c.stage, color: '#7A90A8' }
+  const set = (k: string) => (e: React.ChangeEvent<HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement>) => setF(x => ({ ...x, [k]: e.target.value }))
+  const fld = (label: string, node: React.ReactNode) => <div><label style={labelStyle}>{label}</label>{node}</div>
+  const selS: React.CSSProperties = { ...inputStyle, padding: '8px 10px', cursor: 'pointer' }
+  const btn = (bg: string, color: string, disabled: boolean): React.CSSProperties => ({ background: bg, color, fontWeight: 800, fontSize: '12px', border: bg === 'transparent' ? '1px solid #1C2A3A' : 'none', borderRadius: '8px', padding: '10px 16px', cursor: disabled ? 'not-allowed' : 'pointer', opacity: disabled ? 0.5 : 1 })
+
+  return (
+    <div style={{ position: 'fixed', inset: 0, zIndex: 50, display: 'flex', justifyContent: 'flex-end', background: 'rgba(0,0,0,0.55)' }} onClick={onClose}>
+      <div onClick={e => e.stopPropagation()} style={{ width: '460px', maxWidth: '100%', height: '100%', overflowY: 'auto', background: '#0C1018', borderLeft: '1px solid #1C2A3A', padding: '22px' }}>
+        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start' }}>
+          <div>
+            <div style={{ fontSize: '20px', fontWeight: 800, color: '#fff' }}>{c.first_name} {c.last_name || ''}</div>
+            <span style={{ display: 'inline-block', marginTop: '6px', fontSize: '11px', fontWeight: 700, color: st.color, border: '1px solid ' + st.color + '55', background: st.color + '14', borderRadius: '999px', padding: '3px 10px' }}>{st.label}</span>
+            {c.stage !== 'dropped' && c.stage !== 'needs_review' && <span style={{ marginLeft: '8px', fontSize: '12px', color: '#7A90A8' }}>{daysSince(c.stage_entered_at)} days in this stage</span>}
+          </div>
+          <button onClick={onClose} style={{ background: 'transparent', border: 'none', color: '#7A90A8', fontSize: '22px', cursor: 'pointer' }}>×</button>
+        </div>
+
+        {(c.dropped_reason || c.vendor_note) && (
+          <div style={{ marginTop: '14px', fontSize: '12px', color: '#B7C4D4', lineHeight: 1.6 }}>
+            {c.dropped_reason && <div><b style={{ color: '#EF4444' }}>Dropped:</b> {c.dropped_reason}</div>}
+            {c.vendor_note && <div><b style={{ color: '#7A90A8' }}>Vendor note:</b> {c.vendor_note}</div>}
+          </div>
+        )}
+
+        <div style={{ marginTop: '18px', padding: '14px', border: '1px solid #1C2A3A', borderRadius: '10px', background: '#080B10' }}>
+          <div style={{ fontSize: '12px', fontWeight: 800, color: '#fff', marginBottom: '10px' }}>Move to a stage</div>
+          <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '10px' }}>
+            {fld('Stage', <select style={selS} value={stage} onChange={e => setStage(e.target.value)}>{STAGES.map(s => <option key={s.key} value={s.key}>{s.label}</option>)}</select>)}
+            {fld('Date it happened', <input type="date" style={inputStyle} value={stageDate} onChange={e => setStageDate(e.target.value)} />)}
+          </div>
+          {stage === 'dropped' && <div style={{ marginTop: '10px' }}>{fld('Reason (required)', <input style={inputStyle} value={reason} onChange={e => setReason(e.target.value)} placeholder="No response, failed exam, quit…" />)}</div>}
+          <div style={{ display: 'flex', gap: '8px', marginTop: '12px', flexWrap: 'wrap' }}>
+            {next && stage === c.stage && <button style={btn('transparent', '#00E5A0', busy)} disabled={busy} onClick={() => setStage(next.key)}>Next: {next.label} →</button>}
+            <button style={btn('#00E5A0', '#000', busy || stage === c.stage || (stage === 'dropped' && !reason.trim()))} disabled={busy || stage === c.stage || (stage === 'dropped' && !reason.trim())} onClick={() => call({ stage, stage_date: stageDate, dropped_reason: reason })}>{busy ? 'Saving…' : 'Move'}</button>
+          </div>
+        </div>
+
+        <div style={{ marginTop: '18px', fontSize: '12px', fontWeight: 800, color: '#fff' }}>Details</div>
+        <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '10px', marginTop: '10px' }}>
+          {fld('First name', <input style={inputStyle} value={f.first_name} onChange={set('first_name')} />)}
+          {fld('Last name', <input style={inputStyle} value={f.last_name} onChange={set('last_name')} />)}
+          {fld('Email', <input style={inputStyle} value={f.email} onChange={set('email')} />)}
+          {fld('Phone', <input style={inputStyle} value={f.phone} onChange={set('phone')} />)}
+          {fld('State', <input style={inputStyle} value={f.state} onChange={set('state')} maxLength={2} />)}
+          {fld('Hire date', <input type="date" style={inputStyle} value={f.hire_date} onChange={set('hire_date')} />)}
+          {fld('Owner (manager)', <select style={selS} value={f.owner} onChange={set('owner')}><option value="">Not assigned</option>{OWNERS.map(o => <option key={o} value={o}>{o}</option>)}</select>)}
+          {fld('Source', <select style={selS} value={f.source} onChange={set('source')}>{SOURCES.map(s => <option key={s} value={s}>{s}</option>)}</select>)}
+          {fld('Vendor / referrer', <input style={inputStyle} value={f.source_name} onChange={set('source_name')} />)}
+          {fld('Billing', <select style={selS} value={f.billing_status} onChange={set('billing_status')}><option value="billable">Billable</option><option value="not_billable">Not billed</option><option value="credit">Credit</option><option value="refund">Refund</option></select>)}
+          {fld('Vendor notified on', <input type="date" style={inputStyle} value={f.vendor_notified_at} onChange={set('vendor_notified_at')} />)}
+          {fld('Exam date', <input type="date" style={inputStyle} value={f.exam_date} onChange={set('exam_date')} />)}
+          {fld('Exam attempts', <input type="number" min={0} style={inputStyle} value={f.exam_attempts} onChange={set('exam_attempts')} />)}
+          {fld('Exam result', <select style={selS} value={f.exam_result} onChange={set('exam_result')}><option value="">—</option><option value="passed">Passed</option><option value="failed">Failed</option></select>)}
+          {fld('Next step', <input style={inputStyle} value={f.next_action} onChange={set('next_action')} />)}
+          {fld('Next step due', <input type="date" style={inputStyle} value={f.next_action_due} onChange={set('next_action_due')} />)}
+        </div>
+        <div style={{ marginTop: '10px' }}>{fld('Notes', <textarea style={{ ...inputStyle, minHeight: '90px', resize: 'vertical', fontFamily: 'inherit' }} value={f.notes} onChange={set('notes')} />)}</div>
+        <label style={{ display: 'flex', gap: '8px', alignItems: 'center', marginTop: '12px', fontSize: '12px', color: '#B7C4D4', cursor: 'pointer' }}>
+          <input type="checkbox" checked={f.replacement_requested} onChange={e => setF(x => ({ ...x, replacement_requested: e.target.checked }))} /> Replacement requested from vendor
+        </label>
+        {(c.stage === 'first_sale' || c.left_agency) && (
+          <label style={{ display: 'flex', gap: '8px', alignItems: 'center', marginTop: '8px', fontSize: '12px', color: '#B7C4D4', cursor: 'pointer' }}>
+            <input type="checkbox" checked={f.left_agency} onChange={e => setF(x => ({ ...x, left_agency: e.target.checked }))} /> No longer with the agency
+          </label>
+        )}
+
+        {err && <div style={{ background: '#1a0c0c', border: '1px solid #EF4444', color: '#FCA5A5', borderRadius: '8px', padding: '9px 12px', marginTop: '14px', fontSize: '13px' }}>{err}</div>}
+        <div style={{ display: 'flex', gap: '10px', marginTop: '16px', paddingBottom: '20px' }}>
+          <button style={btn('#00E5A0', '#000', busy || !f.first_name.trim())} disabled={busy || !f.first_name.trim()} onClick={() => call({ ...f, exam_attempts: Number(f.exam_attempts) || 0 })}>{busy ? 'Saving…' : 'Save details'}</button>
+          <button style={btn('transparent', '#7A90A8', false)} onClick={onClose}>Cancel</button>
+        </div>
+      </div>
     </div>
   )
 }
