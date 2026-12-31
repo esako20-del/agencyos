@@ -3,6 +3,8 @@ import nodemailer from 'nodemailer'
 import { addDays, monthStart, parseYMD, todayET } from '@/lib/dates'
 import { buildReport } from '@/lib/reporting'
 import { loadTeamData } from '@/lib/reportdata'
+import { supabaseAdmin } from '@/lib/supabase'
+import { getFlag } from '@/lib/recruitingFlags'
 
 export const dynamic = 'force-dynamic'
 export const maxDuration = 30
@@ -59,6 +61,31 @@ export async function GET(req: NextRequest) {
   const mt = monRep.totals
   const medals = ['🥇', '🥈', '🥉']
 
+  // Recruiting: top 10 red flags (longest stuck first). If this fails the email still goes out.
+  let recruitHtml = ''
+  let recruitText = ''
+  let redTotal = 0
+  try {
+    const { data: cands, error: cErr } = await supabaseAdmin.from('candidates').select('*').not('stage', 'in', '(dropped,needs_review)')
+    if (!cErr && cands) {
+      const nowMs = Date.now()
+      const flagged = cands.map((c: any) => ({ c, f: getFlag(c, today, nowMs) })).filter((x: any) => x.f.level === 'red' || x.f.level === 'yellow')
+      const reds = flagged.filter((x: any) => x.f.level === 'red').sort((a: any, b: any) => String(a.c.stage_entered_at).localeCompare(String(b.c.stage_entered_at)))
+      const yellows = flagged.length - reds.length
+      redTotal = reds.length
+      const top = reds.slice(0, 10)
+      const more = reds.length - top.length
+      const rtd = 'padding:7px 10px;font-size:12px;color:#ECF0F5;border-bottom:1px solid #111820;'
+      const recRows = top.map((x: any) => `<tr><td style="${rtd}font-weight:600;white-space:nowrap;">${esc(String(x.c.first_name) + ' ' + String(x.c.last_name || ''))}</td><td style="${rtd}color:#7A90A8;">${esc(x.c.owner || 'No owner')}</td><td style="${rtd}color:#EF4444;">${esc(x.f.reason)}</td></tr>`).join('')
+      recruitHtml = reds.length
+        ? `<div style="margin-top:18px;padding:12px 14px;border:1px solid #EF444455;background:#EF444414;border-radius:8px;"><div style="font-size:12px;font-weight:700;color:#EF4444;margin-bottom:8px;">Recruiting needs attention: ${reds.length} red${yellows ? ', ' + yellows + ' yellow' : ''}</div><table width="100%" cellspacing="0" cellpadding="0" style="border-collapse:collapse;">${recRows}</table><div style="font-size:11px;color:#7A90A8;margin-top:8px;">${more > 0 ? '+' + more + ' more red. ' : ''}<a href="https://agencyos-silk-pi.vercel.app/dashboard/recruiting" style="color:#00E5A0;">Open Recruiting</a></div></div>`
+        : `<div style="margin-top:18px;padding:12px 14px;border:1px solid #00E5A055;background:#00E5A014;border-radius:8px;font-size:12px;font-weight:700;color:#00E5A0;">Recruiting: no red flags${yellows ? ' (' + yellows + ' yellow)' : ''}.</div>`
+      recruitText = reds.length
+        ? `\n\nRecruiting needs attention (${reds.length} red):\n` + top.map((x: any) => `- ${x.c.first_name} ${x.c.last_name || ''} (${x.c.owner || 'no owner'}): ${x.f.reason}`).join('\n') + (more > 0 ? `\n+${more} more red` : '')
+        : '\n\nRecruiting: no red flags.'
+    }
+  } catch { /* recruiting section is optional */ }
+
   const th = 'padding:8px 10px;text-align:left;font-size:11px;color:#7A90A8;text-transform:uppercase;letter-spacing:1px;border-bottom:1px solid #1C2A3A;'
   const td = 'padding:9px 10px;font-size:13px;color:#ECF0F5;border-bottom:1px solid #111820;'
   const card = (label: string, value: string) =>
@@ -90,12 +117,13 @@ export async function GET(req: NextRequest) {
     <div style="font-size:12px;font-weight:700;color:#ECF0F5;margin:6px 0;">Everyone who made a sale (${sellers.length})</div>
     ${sellers.length ? `<table width="100%" cellspacing="0" cellpadding="0" style="border-collapse:collapse;"><tr><th style="${th}">#</th><th style="${th}">Agent</th><th style="${th}">ALP</th><th style="${th}">Sales</th><th style="${th}">Sits</th><th style="${th}">Show</th><th style="${th}">Close</th></tr>${rows}</table>` : `<div style="font-size:13px;color:#7A90A8;padding:10px 0;">No sales reported for this day.</div>`}
     ${missingHtml}
+    ${recruitHtml}
     <div style="margin-top:18px;font-size:11px;color:#3D5068;">Submitted numbers come from the daily JotForm. <a href="https://agencyos-silk-pi.vercel.app/dashboard/team" style="color:#00E5A0;">Open the full leaderboard</a></div>
   </div></div>`
 
   const text = `Nuro Agency morning report - ${prettyDay(day)}\nTeam ALP: ${money(t.alp)} | Sales: ${t.sales} | Appointments: ${t.appointments} | Sits: ${t.sits} | Referral ALP: ${money(t.refAlp)} | Reports in: ${t.reports}\nMonth to date: ${money(mt.alp)}\n\nEveryone who made a sale:\n` +
     sellers.map((a, i) => `${i + 1}. ${a.full_name} - ${money(a.alp)} (${a.sales} sales, ${a.sits} sits)`).join('\n') +
-    `\n\nDid not submit: ${missing.length ? missing.join(', ') : 'nobody, all active agents submitted'}`
+    `\n\nDid not submit: ${missing.length ? missing.join(', ') : 'nobody, all active agents submitted'}` + recruitText
 
   const transporter = nodemailer.createTransport({ service: 'gmail', auth: { user, pass } })
   try {
@@ -108,5 +136,5 @@ export async function GET(req: NextRequest) {
   } catch (e: any) {
     return NextResponse.json({ error: 'Email failed: ' + (e?.message || 'unknown') }, { status: 500 })
   }
-  return NextResponse.json({ sent: true, to, day, missing })
+  return NextResponse.json({ sent: true, to, day, missing, recruitingRed: redTotal })
 }
