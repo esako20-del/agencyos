@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useState } from 'react'
 import { todayET } from '@/lib/dates'
+import { getFlag, Flag } from '@/lib/recruitingFlags'
 
 interface Candidate {
   id: string; first_name: string; last_name: string | null; email: string | null; phone: string | null; state: string | null
@@ -10,7 +11,12 @@ interface Candidate {
   next_action: string | null; notes: string | null; vendor_note: string | null; billing_status: string; replacement_requested: boolean
   licensing_status: string | null; exam_attempts: number; exam_result: string | null
   next_action_due: string | null; exam_date: string | null; vendor_notified_at: string | null; left_agency: boolean; updated_at: string
+  first_attempt_at: string | null; responded_at: string | null; welcome_call_at: string | null; registered_at: string | null; course_completed_at: string | null
+  exam_scheduled_at: string | null; exam_result_at: string | null; licensed_at: string | null; expectations_meeting_at: string | null; training_started_at: string | null
 }
+
+const LEVEL_COLOR: { [k: string]: string } = { red: '#EF4444', yellow: '#F59E0B', green: '#00E5A0', none: '#2A3A4C' }
+const Dot = ({ f }: { f: Flag }) => <span title={f.reason || 'No flag'} style={{ display: 'inline-block', width: '10px', height: '10px', borderRadius: '50%', background: LEVEL_COLOR[f.level], flexShrink: 0 }} />
 
 const STAGES: { key: string; label: string; color: string }[] = [
   { key: 'new_hire', label: 'New hire', color: '#7A90A8' },
@@ -64,6 +70,7 @@ export default function RecruitingPage() {
   const [sourceFilter, setSourceFilter] = useState('')
   const [view, setView] = useState<'board' | 'list'>('board')
   const [picked, setPicked] = useState<string | null>(null)
+  const [showAllAttn, setShowAllAttn] = useState(false)
   const [showAdd, setShowAdd] = useState(false)
   const [form, setForm] = useState(emptyForm())
   const [saving, setSaving] = useState(false)
@@ -103,11 +110,21 @@ export default function RecruitingPage() {
     return true
   })
   const shown = base.filter(c => (stageFilter === 'active' ? c.stage !== 'dropped' : stageFilter === 'all' ? true : c.stage === stageFilter))
+  const today = todayET()
+  const nowMs = Date.now()
+  const flagOf = (c: Candidate): Flag => getFlag(c, today, nowMs)
+  const attention = base
+    .map(c => ({ c, f: flagOf(c) }))
+    .filter(x => x.f.level === 'red' || x.f.level === 'yellow')
+    .sort((a, b) => (a.f.level === b.f.level ? 0 : a.f.level === 'red' ? -1 : 1))
+  const redCount = attention.filter(x => x.f.level === 'red').length
   const selected = picked ? list.find(c => c.id === picked) || null : null
 
   const count = (fn: (c: Candidate) => boolean) => list.filter(fn).length
   const tiles = [
     { label: 'In the pipeline', value: count(c => c.stage !== 'dropped' && c.stage !== 'needs_review' && c.stage !== 'first_sale'), color: '#00E5A0' },
+    { label: 'Red flags', value: redCount, color: '#EF4444' },
+    { label: 'Yellow flags', value: attention.length - redCount, color: '#F59E0B' },
     { label: 'Needs review', value: count(c => c.stage === 'needs_review'), color: '#F59E0B' },
     { label: 'Dropped', value: count(c => c.stage === 'dropped'), color: '#EF4444' },
     { label: 'Every prospect on record', value: list.length, color: '#E2EAF4' },
@@ -142,6 +159,24 @@ export default function RecruitingPage() {
           </div>
         ))}
       </div>
+
+      {attention.length > 0 && (
+        <div style={{ background: '#0C1018', border: '1px solid #1C2A3A', borderRadius: '12px', padding: '14px 16px', marginBottom: '18px' }}>
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '8px' }}>
+            <div style={{ fontSize: '13px', fontWeight: 800, color: '#fff' }}>Needs attention <span style={{ color: '#4A6070', fontWeight: 600 }}>({attention.length})</span></div>
+            {attention.length > 8 && <button onClick={() => setShowAllAttn(v => !v)} style={{ background: 'transparent', border: 'none', color: '#00E5A0', fontSize: '12px', fontWeight: 700, cursor: 'pointer' }}>{showAllAttn ? 'Show fewer' : 'Show all ' + attention.length}</button>}
+          </div>
+          {(showAllAttn ? attention : attention.slice(0, 8)).map(x => (
+            <div key={x.c.id} onClick={() => setPicked(x.c.id)} style={{ display: 'flex', gap: '12px', alignItems: 'center', padding: '8px 0', borderTop: '1px solid #111C28', cursor: 'pointer', fontSize: '12px' }}>
+              <Dot f={x.f} />
+              <span style={{ width: '170px', fontWeight: 700, color: '#E2EAF4', flexShrink: 0 }}>{x.c.first_name} {x.c.last_name || ''}</span>
+              <span style={{ width: '60px', color: x.c.owner ? '#B7C4D4' : '#4A6070', flexShrink: 0 }}>{x.c.owner || 'No owner'}</span>
+              <span style={{ width: '130px', color: (STAGE[x.c.stage] || { color: '#7A90A8' }).color, flexShrink: 0 }}>{(STAGE[x.c.stage] || { label: x.c.stage }).label}</span>
+              <span style={{ color: LEVEL_COLOR[x.f.level] }}>{x.f.reason}</span>
+            </div>
+          ))}
+        </div>
+      )}
 
       {showAdd && (
         <div style={{ background: '#0C1018', border: '1px solid #1C2A3A', borderRadius: '12px', padding: '18px', marginBottom: '18px' }}>
@@ -190,15 +225,17 @@ export default function RecruitingPage() {
         <div style={{ background: '#0C1018', border: '1px solid #1C2A3A', borderRadius: '12px', overflowX: 'auto' }}>
           <table style={{ borderCollapse: 'collapse', width: '100%' }}>
             <thead><tr>
-              <th style={th}>Name</th><th style={th}>Stage</th><th style={th}>Days in stage</th><th style={th}>Owner</th><th style={th}>Source</th>
+              <th style={th}></th><th style={th}>Name</th><th style={th}>Stage</th><th style={th}>Days in stage</th><th style={th}>Owner</th><th style={th}>Source</th>
               <th style={th}>Hired</th><th style={th}>State</th><th style={th}>Phone</th><th style={th}>Email</th>
             </tr></thead>
             <tbody>
-              {shown.length === 0 && <tr><td colSpan={9} style={{ padding: '22px', textAlign: 'center', color: '#4A6070', fontSize: '13px' }}>No one matches.</td></tr>}
+              {shown.length === 0 && <tr><td colSpan={10} style={{ padding: '22px', textAlign: 'center', color: '#4A6070', fontSize: '13px' }}>No one matches.</td></tr>}
               {shown.map(c => {
                 const st = STAGE[c.stage] || { label: c.stage, color: '#7A90A8' }
+                const fl = flagOf(c)
                 return (
                   <tr key={c.id} onClick={() => setPicked(c.id)} style={{ borderTop: '1px solid #111C28', cursor: 'pointer' }}>
+                    <td style={{ padding: '10px 0 10px 12px' }}><Dot f={fl} /></td>
                     <td style={{ padding: '10px 12px', fontSize: '13px', fontWeight: 600, color: '#E2EAF4', whiteSpace: 'nowrap' }}>{c.first_name} {c.last_name || ''}{c.left_agency ? <span style={{ color: '#EF4444', fontSize: '10px', marginLeft: '6px' }}>LEFT</span> : null}</td>
                     <td style={{ padding: '10px 12px', whiteSpace: 'nowrap' }}><span style={{ fontSize: '11px', fontWeight: 700, color: st.color, border: '1px solid ' + st.color + '55', background: st.color + '14', borderRadius: '999px', padding: '3px 10px' }}>{st.label}</span></td>
                     <td style={{ padding: '10px 12px', fontSize: '12px', color: '#7A90A8' }}>{c.stage === 'dropped' || c.stage === 'needs_review' ? '—' : daysSince(c.stage_entered_at) + 'd'}</td>
@@ -227,11 +264,12 @@ export default function RecruitingPage() {
                 <div style={{ padding: '8px', display: 'flex', flexDirection: 'column', gap: '8px', maxHeight: '68vh', overflowY: 'auto', minHeight: '40px' }}>
                   {col.map(c => (
                     <div key={c.id} onClick={() => setPicked(c.id)} style={{ background: '#080B10', border: '1px solid #1C2A3A', borderRadius: '8px', padding: '9px 10px', cursor: 'pointer' }}>
-                      <div style={{ fontSize: '13px', fontWeight: 700, color: '#E2EAF4' }}>{c.first_name} {c.last_name || ''}</div>
+                      <div style={{ fontSize: '13px', fontWeight: 700, color: '#E2EAF4', display: 'flex', alignItems: 'center', gap: '7px' }}><Dot f={flagOf(c)} />{c.first_name} {c.last_name || ''}</div>
                       <div style={{ fontSize: '11px', color: '#7A90A8', marginTop: '3px' }}>
                         {c.owner || 'No owner'}{c.state ? ' · ' + c.state : ''}{c.stage !== 'dropped' && c.stage !== 'needs_review' ? ' · ' + daysSince(c.stage_entered_at) + 'd' : ''}
                       </div>
                       {c.left_agency && <div style={{ fontSize: '10px', color: '#EF4444', fontWeight: 700, marginTop: '3px' }}>LEFT THE AGENCY</div>}
+                      {(flagOf(c).level === 'red' || flagOf(c).level === 'yellow') && <div style={{ fontSize: '10px', color: LEVEL_COLOR[flagOf(c).level], marginTop: '4px', lineHeight: 1.4 }}>{flagOf(c).reason}</div>}
                       {c.next_action && <div style={{ fontSize: '11px', color: '#F59E0B', marginTop: '4px' }}>{c.next_action}</div>}
                     </div>
                   ))}
@@ -242,20 +280,21 @@ export default function RecruitingPage() {
         </div>
       )}
 
-      {selected && <Panel key={selected.id + selected.updated_at} c={selected} onClose={() => setPicked(null)} onSaved={load} />}
+      {selected && <Panel key={selected.id + selected.updated_at} c={selected} flag={flagOf(selected)} onClose={() => setPicked(null)} onSaved={load} />}
     </div>
   )
 }
 
 const PIPELINE = STAGES.filter(s => s.key !== 'needs_review' && s.key !== 'dropped')
 
-function Panel({ c, onClose, onSaved }: { c: Candidate; onClose: () => void; onSaved: () => Promise<void> }) {
+function Panel({ c, flag, onClose, onSaved }: { c: Candidate; flag: Flag; onClose: () => void; onSaved: () => Promise<void> }) {
   const [f, setF] = useState({
     first_name: c.first_name || '', last_name: c.last_name || '', email: c.email || '', phone: fmtPhone(c.phone), state: c.state || '',
     hire_date: c.hire_date || '', source: c.source || 'Vendor', source_name: c.source_name || '', owner: c.owner || '',
     billing_status: c.billing_status || 'billable', replacement_requested: !!c.replacement_requested,
     vendor_notified_at: c.vendor_notified_at ? c.vendor_notified_at.slice(0, 10) : '',
     exam_date: c.exam_date || '', exam_attempts: String(c.exam_attempts || 0), exam_result: c.exam_result || '',
+    first_attempt_at: c.first_attempt_at ? c.first_attempt_at.slice(0, 10) : '', responded_at: c.responded_at ? c.responded_at.slice(0, 10) : '',
     next_action: c.next_action || '', next_action_due: c.next_action_due || '', notes: c.notes || '', left_agency: !!c.left_agency,
   })
   const [stage, setStage] = useState(c.stage)
@@ -295,6 +334,16 @@ function Panel({ c, onClose, onSaved }: { c: Candidate; onClose: () => void; onS
           <button onClick={onClose} style={{ background: 'transparent', border: 'none', color: '#7A90A8', fontSize: '22px', cursor: 'pointer' }}>×</button>
         </div>
 
+        {flag.level !== 'none' && flag.reason && (
+          <div style={{ marginTop: '12px', display: 'flex', gap: '8px', alignItems: 'center', fontSize: '12px', color: LEVEL_COLOR[flag.level], fontWeight: 600 }}><Dot f={flag} />{flag.reason}</div>
+        )}
+        {c.stage === 'new_hire' && (
+          <div style={{ marginTop: '12px', display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
+            <button style={btn('transparent', '#B7C4D4', busy)} disabled={busy} onClick={() => call({ first_attempt_at: todayET() })}>Attempted contact today</button>
+            <button style={btn('transparent', '#B7C4D4', busy)} disabled={busy} onClick={() => call({ responded_at: todayET() })}>They responded today</button>
+            <button style={btn('transparent', '#B7C4D4', busy)} disabled={busy} onClick={() => call({ vendor_notified_at: todayET() })}>Vendor notified today</button>
+          </div>
+        )}
         {(c.dropped_reason || c.vendor_note) && (
           <div style={{ marginTop: '14px', fontSize: '12px', color: '#B7C4D4', lineHeight: 1.6 }}>
             {c.dropped_reason && <div><b style={{ color: '#EF4444' }}>Dropped:</b> {c.dropped_reason}</div>}
@@ -327,6 +376,8 @@ function Panel({ c, onClose, onSaved }: { c: Candidate; onClose: () => void; onS
           {fld('Source', <select style={selS} value={f.source} onChange={set('source')}>{SOURCES.map(s => <option key={s} value={s}>{s}</option>)}</select>)}
           {fld('Vendor / referrer', <input style={inputStyle} value={f.source_name} onChange={set('source_name')} />)}
           {fld('Billing', <select style={selS} value={f.billing_status} onChange={set('billing_status')}><option value="billable">Billable</option><option value="not_billable">Not billed</option><option value="credit">Credit</option><option value="refund">Refund</option></select>)}
+          {fld('First contact attempt', <input type="date" style={inputStyle} value={f.first_attempt_at} onChange={set('first_attempt_at')} />)}
+          {fld('They responded on', <input type="date" style={inputStyle} value={f.responded_at} onChange={set('responded_at')} />)}
           {fld('Vendor notified on', <input type="date" style={inputStyle} value={f.vendor_notified_at} onChange={set('vendor_notified_at')} />)}
           {fld('Exam date', <input type="date" style={inputStyle} value={f.exam_date} onChange={set('exam_date')} />)}
           {fld('Exam attempts', <input type="number" min={0} style={inputStyle} value={f.exam_attempts} onChange={set('exam_attempts')} />)}
