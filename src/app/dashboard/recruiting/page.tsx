@@ -12,6 +12,7 @@ interface Candidate {
   licensing_status: string | null; exam_attempts: number; exam_result: string | null
   next_action_due: string | null; exam_date: string | null; vendor_notified_at: string | null; left_agency: boolean; updated_at: string
   vendor_batch_date: string | null
+  agent_id: string | null
   first_attempt_at: string | null; responded_at: string | null; welcome_call_at: string | null; registered_at: string | null; course_completed_at: string | null
   exam_scheduled_at: string | null; exam_result_at: string | null; licensed_at: string | null; expectations_meeting_at: string | null; training_started_at: string | null
 }
@@ -286,6 +287,9 @@ export default function RecruitingPage() {
   )
 }
 
+const ROSTER_STAGES = ['training', 'release_passed', 'presenting', 'first_sale']
+interface AgentRow { id: string; full_name: string; is_active: boolean }
+
 const PIPELINE = STAGES.filter(s => s.key !== 'needs_review' && s.key !== 'dropped')
 
 function Panel({ c, flag, onClose, onSaved }: { c: Candidate; flag: Flag; onClose: () => void; onSaved: () => Promise<void> }) {
@@ -303,6 +307,44 @@ function Panel({ c, flag, onClose, onSaved }: { c: Candidate; flag: Flag; onClos
   const [reason, setReason] = useState(c.dropped_reason || '')
   const [busy, setBusy] = useState(false)
   const [err, setErr] = useState('')
+  const [agents, setAgents] = useState<AgentRow[]>([])
+  const [pickAgent, setPickAgent] = useState('')
+  const [needsForce, setNeedsForce] = useState(false)
+  const onRoster = ROSTER_STAGES.indexOf(c.stage) >= 0
+
+  useEffect(() => {
+    if (!onRoster) return
+    let alive = true
+    fetch('/api/agents?all=true', { cache: 'no-store' }).then(r => r.json()).then(j => {
+      if (!alive || !j.data) return
+      const list: AgentRow[] = j.data
+      setAgents(list)
+      // suggest a match by first name (or nickname in parentheses) and last initial
+      const fn = (c.first_name || '').toLowerCase()
+      const nick = (fn.match(/\(([^)]+)\)/) || [])[1]
+      const ci = (c.last_name || '').charAt(0).toLowerCase()
+      const hits = list.filter(a => {
+        const parts = a.full_name.trim().split(/\s+/)
+        const af = parts[0].toLowerCase()
+        const al = parts.length > 1 ? parts[parts.length - 1].replace('.', '').charAt(0).toLowerCase() : ''
+        const firstOk = fn.indexOf(af) === 0 || (!!nick && nick.toLowerCase() === af)
+        return firstOk && (!al || !ci || al === ci)
+      })
+      if (hits.length === 1) setPickAgent(hits[0].id)
+    }).catch(() => {})
+    return () => { alive = false }
+  }, [c.id, c.first_name, c.last_name, onRoster])
+
+  const handoff = async (payload: any) => {
+    setBusy(true); setErr(''); setNeedsForce(false)
+    try {
+      const res = await fetch('/api/candidates/handoff', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ id: c.id, ...payload }) })
+      const json = await res.json()
+      if (!res.ok || json.error) { if (json.needsForce) setNeedsForce(true); throw new Error(json.error || 'Could not save') }
+      await onSaved(); onClose()
+    } catch (e: any) { setErr(e.message || 'Could not save') }
+    setBusy(false)
+  }
 
   const call = async (payload: any) => {
     setBusy(true); setErr('')
@@ -343,6 +385,32 @@ function Panel({ c, flag, onClose, onSaved }: { c: Candidate; flag: Flag; onClos
             <button style={btn('transparent', '#B7C4D4', busy)} disabled={busy} onClick={() => call({ first_attempt_at: todayET() })}>Attempted contact today</button>
             <button style={btn('transparent', '#B7C4D4', busy)} disabled={busy} onClick={() => call({ responded_at: todayET() })}>They responded today</button>
             <button style={btn('transparent', '#B7C4D4', busy)} disabled={busy} onClick={() => call({ vendor_notified_at: todayET() })}>Vendor notified today</button>
+          </div>
+        )}
+        {onRoster && (
+          <div style={{ marginTop: '14px', padding: '14px', border: '1px solid #1C2A3A', borderRadius: '10px', background: '#080B10' }}>
+            <div style={{ fontSize: '12px', fontWeight: 800, color: '#fff', marginBottom: '8px' }}>Agent roster</div>
+            {c.agent_id ? (
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', fontSize: '12px', color: '#B7C4D4' }}>
+                <span>Linked to <b style={{ color: '#00E5A0' }}>{(agents.filter(a => a.id === c.agent_id)[0] || { full_name: 'an agent on the roster' }).full_name}</b></span>
+                <button disabled={busy} onClick={() => handoff({ unlink: true })} style={{ background: 'transparent', border: 'none', color: '#7A90A8', fontSize: '11px', cursor: 'pointer', textDecoration: 'underline' }}>Unlink</button>
+              </div>
+            ) : (
+              <div>
+                <div style={{ fontSize: '12px', color: '#B7C4D4', marginBottom: '10px', lineHeight: 1.5 }}>Not on the roster yet. Link them to their agent record so their daily reports and sales count.</div>
+                <div style={{ display: 'flex', gap: '8px' }}>
+                  <select style={{ ...selS, flex: 1 }} value={pickAgent} onChange={e => setPickAgent(e.target.value)}>
+                    <option value="">Pick an existing agent…</option>
+                    {agents.map(a => <option key={a.id} value={a.id}>{a.full_name}{a.is_active ? '' : ' (inactive)'}</option>)}
+                  </select>
+                  <button style={btn('#00E5A0', '#000', busy || !pickAgent)} disabled={busy || !pickAgent} onClick={() => handoff({ agent_id: pickAgent })}>Link</button>
+                </div>
+                <div style={{ marginTop: '10px', display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
+                  <button style={btn('transparent', '#B7C4D4', busy)} disabled={busy} onClick={() => handoff({ create: true })}>Add to roster as a new agent</button>
+                  {needsForce && <button style={btn('transparent', '#F59E0B', busy)} disabled={busy} onClick={() => handoff({ create: true, force: true })}>Add anyway</button>}
+                </div>
+              </div>
+            )}
           </div>
         )}
         {(c.dropped_reason || c.vendor_note) && (
