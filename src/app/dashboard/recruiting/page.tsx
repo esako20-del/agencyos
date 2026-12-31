@@ -11,6 +11,7 @@ interface Candidate {
   next_action: string | null; notes: string | null; vendor_note: string | null; billing_status: string; replacement_requested: boolean
   licensing_status: string | null; exam_attempts: number; exam_result: string | null
   next_action_due: string | null; exam_date: string | null; vendor_notified_at: string | null; left_agency: boolean; updated_at: string
+  vendor_batch_date: string | null
   first_attempt_at: string | null; responded_at: string | null; welcome_call_at: string | null; registered_at: string | null; course_completed_at: string | null
   exam_scheduled_at: string | null; exam_result_at: string | null; licensed_at: string | null; expectations_meeting_at: string | null; training_started_at: string | null
 }
@@ -68,7 +69,7 @@ export default function RecruitingPage() {
   const [stageFilter, setStageFilter] = useState('active')
   const [ownerFilter, setOwnerFilter] = useState('')
   const [sourceFilter, setSourceFilter] = useState('')
-  const [view, setView] = useState<'board' | 'list'>('board')
+  const [view, setView] = useState<'board' | 'list' | 'scorecard'>('board')
   const [picked, setPicked] = useState<string | null>(null)
   const [showAllAttn, setShowAllAttn] = useState(false)
   const [showAdd, setShowAdd] = useState(false)
@@ -143,7 +144,7 @@ export default function RecruitingPage() {
         </div>
         <div style={{ display: 'flex', gap: '10px', alignItems: 'center' }}>
         <div style={{ display: 'flex', border: '1px solid #1C2A3A', borderRadius: '8px', overflow: 'hidden' }}>
-          {(['board', 'list'] as const).map(v => (
+          {(['board', 'list', 'scorecard'] as const).map(v => (
             <button key={v} onClick={() => setView(v)} style={{ background: view === v ? '#1C2A3A' : 'transparent', color: view === v ? '#fff' : '#7A90A8', border: 'none', padding: '9px 14px', fontSize: '12px', fontWeight: 700, cursor: 'pointer', textTransform: 'capitalize' }}>{v}</button>
           ))}
         </div>
@@ -160,7 +161,7 @@ export default function RecruitingPage() {
         ))}
       </div>
 
-      {attention.length > 0 && (
+      {view !== 'scorecard' && attention.length > 0 && (
         <div style={{ background: '#0C1018', border: '1px solid #1C2A3A', borderRadius: '12px', padding: '14px 16px', marginBottom: '18px' }}>
           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '8px' }}>
             <div style={{ fontSize: '13px', fontWeight: 800, color: '#fff' }}>Needs attention <span style={{ color: '#4A6070', fontWeight: 600 }}>({attention.length})</span></div>
@@ -201,7 +202,7 @@ export default function RecruitingPage() {
         </div>
       )}
 
-      <div style={{ display: 'flex', gap: '10px', flexWrap: 'wrap', marginBottom: '14px' }}>
+      {view !== 'scorecard' && <div style={{ display: 'flex', gap: '10px', flexWrap: 'wrap', marginBottom: '14px' }}>
         <input style={{ ...inputStyle, width: '260px' }} placeholder="Search name, email, phone, state" value={search} onChange={e => setSearch(e.target.value)} />
         {view === 'list' && <select style={sel({ width: 'auto' })} value={stageFilter} onChange={e => setStageFilter(e.target.value)}>
           <option value="active">Everyone except dropped</option>
@@ -217,11 +218,11 @@ export default function RecruitingPage() {
           {SOURCES.map(s => <option key={s} value={s}>{s}</option>)}
         </select>
         <div style={{ alignSelf: 'center', fontSize: '12px', color: '#4A6070' }}>{view === 'board' ? base.length : shown.length} shown</div>
-      </div>
+      </div>}
 
       {error && <div style={{ background: '#1a0c0c', border: '1px solid #EF4444', color: '#FCA5A5', borderRadius: '8px', padding: '10px 14px', marginBottom: '14px', fontSize: '13px' }}>{error}</div>}
 
-      {loading ? <div style={{ color: '#4A6070', fontSize: '13px' }}>Loading…</div> : view === 'list' ? (
+      {loading ? <div style={{ color: '#4A6070', fontSize: '13px' }}>Loading…</div> : view === 'scorecard' ? <Scorecard list={list} /> : view === 'list' ? (
         <div style={{ background: '#0C1018', border: '1px solid #1C2A3A', borderRadius: '12px', overflowX: 'auto' }}>
           <table style={{ borderCollapse: 'collapse', width: '100%' }}>
             <thead><tr>
@@ -401,6 +402,118 @@ function Panel({ c, flag, onClose, onSaved }: { c: Candidate; flag: Flag; onClos
           <button style={btn('transparent', '#7A90A8', false)} onClick={onClose}>Cancel</button>
         </div>
       </div>
+    </div>
+  )
+}
+
+const RATE = 165 // dollars per vendor hire
+const money = (n: number) => '$' + n.toLocaleString('en-US')
+const pct = (a: number, b: number) => (b > 0 ? Math.round((a * 100) / b) + '%' : '—')
+const RANK: { [k: string]: number } = {}
+PIPELINE.forEach((s, i) => { RANK[s.key] = i })
+const reached = (c: Candidate, stageKey: string, col: string) => {
+  const r = RANK[c.stage]
+  return (r !== undefined && r >= RANK[stageKey]) || !!(c as any)[col]
+}
+const FUNNEL: { label: string; key: string; col: string }[] = [
+  { label: 'Welcome call done', key: 'welcome_call', col: 'welcome_call_at' },
+  { label: 'Registered', key: 'registered', col: 'registered_at' },
+  { label: 'Course complete', key: 'course_complete', col: 'course_completed_at' },
+  { label: 'Exam stage', key: 'exam_scheduled', col: 'exam_scheduled_at' },
+  { label: 'Licensed', key: 'licensed', col: 'licensed_at' },
+  { label: 'First sale', key: 'first_sale', col: 'first_sale_at' },
+]
+
+function Scorecard({ list }: { list: Candidate[] }) {
+  const vendorRows = list.filter(c => c.source === 'Vendor')
+  const names: string[] = []
+  vendorRows.forEach(c => { const n = c.source_name || 'Vendor'; if (names.indexOf(n) < 0) names.push(n) })
+  if (names.length === 0) return <div style={{ color: '#4A6070', fontSize: '13px' }}>No vendor hires yet.</div>
+
+  const card: React.CSSProperties = { background: '#0C1018', border: '1px solid #1C2A3A', borderRadius: '12px', padding: '16px', marginBottom: '18px' }
+  const cell: React.CSSProperties = { padding: '9px 12px', fontSize: '12px', color: '#B7C4D4', whiteSpace: 'nowrap' }
+
+  return (
+    <div>
+      {names.map(name => {
+        const rows = vendorRows.filter(c => (c.source_name || 'Vendor') === name)
+        const billable = rows.filter(c => c.billing_status === 'billable')
+        const owed = billable.length * RATE
+        const licensed = rows.filter(c => reached(c, 'licensed', 'licensed_at')).length
+        const sold = rows.filter(c => reached(c, 'first_sale', 'first_sale_at')).length
+        const stillActive = rows.filter(c => reached(c, 'first_sale', 'first_sale_at') && !c.left_agency).length
+        const review = rows.filter(c => c.stage === 'needs_review').length
+        const decided = rows.length - review
+        const dropped = rows.filter(c => c.stage === 'dropped').length
+        const notBilled = rows.length - billable.length
+
+        const tiles = [
+          { label: 'Hires sent', value: String(rows.length), sub: review + ' still need review' },
+          { label: 'Licensed', value: String(licensed), sub: pct(licensed, decided) + ' of the ' + decided + ' sorted hires' },
+          { label: 'Made a sale', value: String(sold), sub: stillActive + ' still with the agency' },
+          { label: 'Total billed', value: money(owed), sub: billable.length + ' billable at ' + money(RATE) },
+          { label: 'Cost per licensed agent', value: licensed ? money(Math.round(owed / licensed)) : '—', sub: 'billed total ÷ licensed' },
+          { label: 'Cost per agent who sold', value: sold ? money(Math.round(owed / sold)) : '—', sub: 'billed total ÷ made a sale' },
+        ]
+
+        const batchMap: { [k: string]: Candidate[] } = {}
+        rows.forEach(c => { const k = c.vendor_batch_date || 'open'; if (!batchMap[k]) batchMap[k] = []; batchMap[k].push(c) })
+        const keys = Object.keys(batchMap).sort((a, b) => (a === 'open' ? -1 : b === 'open' ? 1 : a < b ? 1 : -1))
+
+        return (
+          <div key={name}>
+            <div style={{ fontSize: '16px', fontWeight: 800, color: '#fff', marginBottom: '12px' }}>{name}</div>
+            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(170px, 1fr))', gap: '12px', marginBottom: '18px' }}>
+              {tiles.map(t => (
+                <div key={t.label} style={{ background: '#0C1018', border: '1px solid #1C2A3A', borderRadius: '10px', padding: '12px 14px' }}>
+                  <div style={{ fontSize: '10px', letterSpacing: '0.08em', color: '#4A6070', textTransform: 'uppercase', fontWeight: 600 }}>{t.label}</div>
+                  <div style={{ fontSize: '26px', fontWeight: 800, color: '#00E5A0', marginTop: '4px' }}>{t.value}</div>
+                  <div style={{ fontSize: '11px', color: '#7A90A8', marginTop: '2px' }}>{t.sub}</div>
+                </div>
+              ))}
+            </div>
+
+            <div style={card}>
+              <div style={{ fontSize: '13px', fontWeight: 800, color: '#fff', marginBottom: '4px' }}>Where the hires end up</div>
+              <div style={{ fontSize: '11px', color: '#4A6070', marginBottom: '12px' }}>Counts people who reached each step, including ones who later dropped. Older hires only show steps that were recorded.</div>
+              {[{ label: 'Hired', n: rows.length }].concat(FUNNEL.map(f => ({ label: f.label, n: rows.filter(c => reached(c, f.key, f.col)).length }))).map(r => (
+                <div key={r.label} style={{ display: 'flex', alignItems: 'center', gap: '12px', marginBottom: '7px' }}>
+                  <div style={{ width: '150px', fontSize: '12px', color: '#B7C4D4' }}>{r.label}</div>
+                  <div style={{ flex: 1, background: '#080B10', borderRadius: '4px', height: '14px', overflow: 'hidden' }}>
+                    <div style={{ width: (rows.length ? Math.max(2, (r.n * 100) / rows.length) : 0) + '%', height: '100%', background: '#00E5A0', opacity: 0.85 }} />
+                  </div>
+                  <div style={{ width: '90px', fontSize: '12px', color: '#E2EAF4', fontWeight: 700, textAlign: 'right' }}>{r.n} <span style={{ color: '#4A6070', fontWeight: 600 }}>({pct(r.n, rows.length)})</span></div>
+                </div>
+              ))}
+              <div style={{ fontSize: '12px', color: '#7A90A8', marginTop: '10px' }}>Dropped: {dropped} · Not billed, credit or refund: {notBilled}</div>
+            </div>
+
+            <div style={{ ...card, padding: 0, overflowX: 'auto' }}>
+              <div style={{ fontSize: '13px', fontWeight: 800, color: '#fff', padding: '14px 16px 8px' }}>Bills by batch</div>
+              <table style={{ borderCollapse: 'collapse', width: '100%' }}>
+                <thead><tr><th style={th}>Batch date</th><th style={th}>Hires</th><th style={th}>Billable</th><th style={th}>Amount owed</th><th style={th}>Not billed / credit</th><th style={th}>Replacement requested</th><th style={th}>Licensed</th></tr></thead>
+                <tbody>
+                  {keys.map(k => {
+                    const g = batchMap[k]
+                    const b = g.filter(c => c.billing_status === 'billable').length
+                    return (
+                      <tr key={k} style={{ borderTop: '1px solid #111C28' }}>
+                        <td style={{ ...cell, fontWeight: 700, color: k === 'open' ? '#F59E0B' : '#E2EAF4' }}>{k === 'open' ? 'Not yet batched (next bill)' : fmtDate(k)}</td>
+                        <td style={cell}>{g.length}</td>
+                        <td style={cell}>{b}</td>
+                        <td style={{ ...cell, color: '#00E5A0', fontWeight: 700 }}>{money(b * RATE)}</td>
+                        <td style={cell}>{g.length - b}</td>
+                        <td style={cell}>{g.filter(c => c.replacement_requested).length}</td>
+                        <td style={cell}>{g.filter(c => reached(c, 'licensed', 'licensed_at')).length}</td>
+                      </tr>
+                    )
+                  })}
+                </tbody>
+              </table>
+            </div>
+          </div>
+        )
+      })}
     </div>
   )
 }
