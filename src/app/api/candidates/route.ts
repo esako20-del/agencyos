@@ -132,6 +132,13 @@ export async function PATCH(req: NextRequest) {
     if (v && !isValidYMD(v)) return bad('Vendor notified date is not valid')
     upd.vendor_notified_at = v ? v + 'T12:00:00-05:00' : null
   }
+  ;['first_attempt_at', 'responded_at'].forEach(k => {
+    if (!has(k)) return
+    const v = str(b[k])
+    if (v && !isValidYMD(v)) { upd.__bad = k; return }
+    upd[k] = v ? v + 'T12:00:00-05:00' : null
+  })
+  if (upd.__bad) return bad('That date is not valid')
   if (has('billing_status')) { const v = str(b.billing_status); if (BILLING.indexOf(v) < 0) return bad('Pick a billing status'); upd.billing_status = v }
   if (has('replacement_requested')) upd.replacement_requested = !!b.replacement_requested
   if (has('exam_attempts')) {
@@ -176,6 +183,8 @@ export async function PATCH(req: NextRequest) {
     upd.dropped_reason = to === 'dropped' ? reason : null
     const col = STAGE_DATE_COL[to]
     if (col && !cur[col]) upd[col] = when
+    // a completed welcome call means they were reached and introduced to Genevieve
+    if (to === 'welcome_call') ['first_attempt_at', 'responded_at', 'gen_intro_at'].forEach(k => { if (!cur[k] && upd[k] === undefined) upd[k] = when })
     moved = true
   } else if (has('dropped_reason') && cur.stage === 'dropped') {
     upd.dropped_reason = str(b.dropped_reason) || null
